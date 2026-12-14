@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Containment: inline XSS still runs, but the page can't load or send data to other servers via resources, fetch or forms. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>XSS Practice Lab (intentionally vulnerable)</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef1f6;--card:#fff;--ink:#172033;--line:#b9c2d3;--hi:#5b2bd1;--warn:#ffd84d}
+@media(prefers-color-scheme:dark){:root{--bg:#121826;--card:#1c2436;--ink:#e8ecf5;--line:#3b4663;--hi:#a98bff}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+header{background:var(--warn);color:#172033;padding:12px 20px;font-weight:600}
+main{max-width:720px;margin:auto;padding:20px}
+section{background:var(--card);border-left:6px solid var(--hi);padding:4px 20px 20px;margin:24px 0}
+input{width:100%;box-sizing:border-box;padding:10px;font:inherit;background:var(--bg);color:var(--ink);border:1px solid var(--line)}
+button{margin:8px 8px 0 0;padding:8px 16px;font:inherit;background:var(--hi);color:#fff;border:0;cursor:pointer}
+.out{margin-top:12px;padding:10px;border:1px dashed var(--line);min-height:1.5em;overflow-wrap:anywhere}
+code{font-family:ui-monospace,monospace}
+</style>
+</head>
+<body>
+<header>This page is deliberately insecure. Practice only. Never enter real data.</header>
+<main>
+<h1>XSS Practice Lab</h1>
+<p>Goal for each level: make <code>alert(document.domain)</code> run.</p>
+
+<section>
+<h2>1. Reflected XSS</h2>
+<p>Your search term comes from the URL (<code>?q=</code>) and is echoed back. On a real site, the server would do this.</p>
+<input id="q" aria-label="Search term" placeholder="Search products">
+<button id="search">Search</button>
+<div class="out" id="r1"></div>
+<details><summary>Hint</summary>Script tags added through innerHTML don't run. Which HTML elements have event handlers?</details>
+</section>
+
+<section>
+<h2>2. Stored XSS</h2>
+<p>Comments are saved and shown again on every visit. Storage here is your own browser, standing in for a database.</p>
+<input id="c" aria-label="Comment" placeholder="Leave a comment">
+<button id="post">Post comment</button><button id="clear">Clear comments</button>
+<div class="out" id="r2"></div>
+<details><summary>Hint</summary>Post once, then reload. What runs without you typing anything?</details>
+</section>
+
+<section>
+<h2>3. DOM-based XSS</h2>
+<p>A welcome message is built from the URL fragment, for example <code>#Asha</code>. The fragment is never sent to a server.</p>
+<input id="n" aria-label="Your name" placeholder="Your name">
+<button id="greet">Greet me</button>
+<div class="out" id="r3"></div>
+<details><summary>Hint</summary>Put your input after the # and watch where it lands.</details>
+</section>
+
+<section>
+<h2>4. Attribute injection</h2>
+<p>Your text becomes the tooltip of a link. Angle brackets are removed.</p>
+<input id="a" aria-label="Tooltip text" placeholder="Tooltip text">
+<button id="make">Create link</button>
+<div class="out" id="r4"></div>
+<details><summary>Hint</summary>You don't need a new tag. Can you close the quotes?</details>
+</section>
+
+<section>
+<h2>5. Bad filter</h2>
+<p>A developer "fixed" XSS by deleting the word <code>script</code> and <code>onerror</code>.</p>
+<input id="f" aria-label="Filtered message" placeholder="Message">
+<button id="send">Show message</button>
+<div class="out" id="r5"></div>
+<details><summary>Hint</summary>There are many other event handlers. Also, is the filter case-sensitive, and does it run only once?</details>
+</section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+
+// 1. VULNERABLE: URL parameter written with innerHTML
+const q = new URLSearchParams(location.search).get('q');
+if (q !== null) $('r1').innerHTML = 'Results for: ' + q;
+$('search').onclick = () => location.search = '?q=' + encodeURIComponent($('q').value);
+
+// 2. VULNERABLE: stored input rendered with innerHTML
+const KEY = 'xsslab-comments';
+const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
+const show = () => $('r2').innerHTML = load().map(t => '<p>' + t + '</p>').join('');
+$('post').onclick = () => { localStorage.setItem(KEY, JSON.stringify([...load(), $('c').value])); show(); };
+$('clear').onclick = () => { localStorage.removeItem(KEY); show(); };
+show();
+
+// 3. VULNERABLE: location.hash flows into innerHTML
+function greet() {
+  if (!location.hash) return;
+  let name = location.hash.slice(1);
+  try { name = decodeURIComponent(name); } catch {}
+  $('r3').innerHTML = 'Welcome, ' + name;
+}
+$('greet').onclick = () => location.hash = encodeURIComponent($('n').value);
+addEventListener('hashchange', greet);
+greet();
+
+// 4. VULNERABLE: quotes are not escaped inside an attribute
+$('make').onclick = () => {
+  const t = $('a').value.replace(/[<>]/g, '');
+  $('r4').innerHTML = '<a href="#r4" onclick="return false" title="' + t + '">Hover over me</a>';
+};
+
+// 5. VULNERABLE: incomplete blocklist
+$('send').onclick = () => $('r5').innerHTML = $('f').value.replace(/script|onerror/g, '');
+</script>
+</body>
+</html>
